@@ -21,12 +21,24 @@ public class FFmpegPlayer {
     private long nativeHandle = 0;
     private AudioTrack audioTrack;
     private Context context;
-    public FFmpegPlayer(Context context) {
+    private int playerId; // 播放器ID，用于区分不同实例
+    // 新增成员变量记录 SurfaceView 容器宽高
+    private int surfaceWidth;
+    private int surfaceHeight;
+    public FFmpegPlayer(Context context, int playerId) {
         this.context = context;
-        nativeHandle = nativeInit();
+        this.playerId = playerId;
+        nativeHandle = nativeInit(playerId); // 初始化时传入ID
     }
     public void setSurface(Surface surface) {
         nativeSetSurface(nativeHandle, surface);
+    }
+
+    public void setSurfaceSize(int width, int height) {
+        this.surfaceWidth = width;
+        this.surfaceHeight = height;
+        // 可通过 JNI 把尺寸传给 C++ 层，让渲染逻辑用新尺寸拉伸画面
+        nativeSetSurfaceSize(nativeHandle, width, height);
     }
     public void play(String url) {
         nativePlay(nativeHandle, url);
@@ -83,8 +95,9 @@ public class FFmpegPlayer {
     }
 
     // ========== JNI native方法 ==========
-    private native long nativeInit();
+    private native long nativeInit(int playerId);
     private native void nativeSetSurface(long handle, Surface surface);
+    private native void nativeSetSurfaceSize(long handle, int width, int height);
     private native void nativePlay(long handle, String url);
     private native void nativePause(long handle);
     private native void nativeResume(long handle);
@@ -95,13 +108,13 @@ public class FFmpegPlayer {
     // 由 native 层回调，更新 OSD
     public void updateOsd(String osdText) {
         if (context instanceof MainActivity) {
-            ((MainActivity) context).updateOsd(osdText);
+            ((MainActivity) context).updateOsd(playerId, osdText);
         }
     }
 
     public void setVideoSize(int width, int height) {
         if (context instanceof MainActivity) {
-            ((MainActivity) context).setVideoSize(width, height);
+            ((MainActivity) context).setVideoSize(playerId, width, height);
         }
     }
 } 

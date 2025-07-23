@@ -19,7 +19,7 @@ extern "C" {
 #include "libavutil/time.h"
 }
 
-#define LOG_TAG "FFmpegPlayerJNI"
+#define LOG_TAG "FFmpegPlayerJNI-yzh"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 const int64_t AV_SYNC_THRESHOLD_US = 20000; // 20ms
@@ -74,6 +74,10 @@ struct PlayerContext {
     std::atomic<int64_t> bytes_this_second{0};
     std::atomic<int> bitrate_kbps{0};
     std::atomic<int64_t> last_bitrate_time{0};
+    int playerId; // 新增播放器ID
+    SwsContext *sws_ctx = nullptr;
+    int surfaceWidth = 0;
+    int surfaceHeight = 0;
     // JNI
     JavaVM *javaVM = nullptr;
     jobject javaPlayerObj = nullptr; // 全局引用
@@ -203,8 +207,10 @@ void render_frame(ANativeWindow *window, AVFrame *frame, int width, int height) 
 
 void video_thread(PlayerContext* ctx) {
     AVFrame *frame = av_frame_alloc();
+    AVFrame *scaledFrame = av_frame_alloc();
     AVFrame *rgba_frame = av_frame_alloc();
     SwsContext *sws_ctx = nullptr;
+    ctx->sws_ctx = nullptr;
     uint8_t *buffer = nullptr;
     int width = ctx->video_codec_ctx->width;
     int height = ctx->video_codec_ctx->height;
@@ -261,7 +267,7 @@ void video_thread(PlayerContext* ctx) {
                     int64_t diff_us = video_pts_us - audio_pts_us;
 //                    LOGI("A/V pts diff: %lld us (video: %lld, audio: %lld)", (long long)diff_us, (long long)video_pts_us, (long long)audio_pts_us);
                     char osd[128];
-                    snprintf(osd, sizeof(osd), "FPS: %.1f  Bitrate: %d kbps  AV-PTS: %.1f ms", current_fps, bitrate_kbps, diff_us / 1000.0);
+                    snprintf(osd, sizeof(osd), "FPS: %.1f  Bitrate: %d kbps  AV-PTS: %.1f ms (Player %d)", current_fps, bitrate_kbps, diff_us / 1000.0, ctx->playerId);
 
                     // 回调Java更新OSD
                     JNIEnv *env = nullptr;
@@ -279,18 +285,47 @@ void video_thread(PlayerContext* ctx) {
                         continue; // 跳过渲染本帧
                     }
                 }
+                LOGI("scaledFrame-> width: %d, scaledFrame-> height: %d", ctx->surfaceWidth, ctx->surfaceHeight);
+                LOGI("frame-> width: %d, frame-> height: %d", width, height);
+                // 若 SurfaceView 容器尺寸有效，且与视频帧尺寸不一致，执行缩放
+                if (ctx->surfaceWidth > 0 && ctx->surfaceHeight > 0
+                    && (ctx->surfaceWidth != width || ctx->surfaceHeight != height)) {
 
-                sws_scale(sws_ctx, frame->data, frame->linesize, 0, height,
-                          rgba_frame->data, rgba_frame->linesize);
-                render_frame(ctx->native_window, rgba_frame, width, height);
+                    // 分配目标帧缓冲区（按 SurfaceView 尺寸）
+                    av_image_alloc(scaledFrame->data, scaledFrame->linesize,
+                                   ctx->surfaceWidth, ctx->surfaceHeight, AV_PIX_FMT_RGBA, 1);
+                    if (!ctx->sws_ctx) {
+                        ctx->sws_ctx = sws_getContext(
+                                width, height, ctx->video_codec_ctx->pix_fmt,
+                                ctx->surfaceWidth, ctx->surfaceHeight, AV_PIX_FMT_RGBA, // 目标格式根据需求调整，若用于 OpenGL 可能需 RGB 等
+                                SWS_BILINEAR, nullptr, nullptr, nullptr
+                        );
+                    }
+                    // 执行缩放：把原始 frame 缩放到 scaledFrame（适配 SurfaceView 尺寸）
+                    sws_scale(ctx->sws_ctx,
+                              (const uint8_t *const *)frame->data, frame->linesize,
+                              0, height,
+                              scaledFrame->data, scaledFrame->linesize);
+
+                    render_frame(ctx->native_window, scaledFrame, ctx->surfaceWidth, ctx->surfaceHeight);
+                    // 释放 scaledFrame 分配的 buffer
+                    av_freep(&scaledFrame->data[0]);
+                }else{
+                    sws_scale(sws_ctx, frame->data, frame->linesize, 0, height,
+                                  rgba_frame->data, rgba_frame->linesize);
+                    render_frame(ctx->native_window, rgba_frame, width, height);
+                }
             }
         }
         av_packet_free(&pkt);
     }
     av_free(buffer);
     av_frame_free(&frame);
+    av_frame_free(&scaledFrame);
     av_frame_free(&rgba_frame);
     sws_freeContext(sws_ctx);
+    sws_freeContext(ctx->sws_ctx);
+
 }
 
 void print_protocols() {
@@ -348,10 +383,11 @@ void releaseAllCodecs(PlayerContext* ctx) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeInit(JNIEnv *env, jobject thiz) {
+Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeInit(JNIEnv *env, jobject thiz, jint player_id) {
     // 预留: 初始化 ffmpeg 播放器实例
     LOGI("nativeInit");
     PlayerContext *ctx = new PlayerContext();
+    ctx->playerId = player_id;
     print_protocols();
     print_input_formats();
     env->GetJavaVM(&ctx->javaVM);
@@ -371,6 +407,19 @@ Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeSetSurface(JNIEnv *env
     }
     if(surface){
         ctx->native_window = ANativeWindow_fromSurface(env,surface);
+    }
+}
+
+// 实现 nativeSetSurfaceSize，接收 Java 层传来的 SurfaceView 尺寸
+JNIEXPORT void JNICALL
+Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeSetSurfaceSize(JNIEnv *env, jobject thiz, jlong handle, jint width, jint height) {
+    PlayerContext *ctx = (PlayerContext *)handle;
+    ctx->surfaceWidth = width;
+    ctx->surfaceHeight = height;
+    // 若已初始化 sws_ctx，可销毁重建（根据新尺寸重新配置）
+    if (ctx->sws_ctx) {
+        sws_freeContext(ctx->sws_ctx);
+        ctx->sws_ctx = nullptr;
     }
 }
 

@@ -5,66 +5,108 @@
     android:layout_height="match_parent"
     android:padding="16dp">
 
-    <FrameLayout
-        android:id="@+id/surface_famelayout"
+    <!-- 播放器容器 - 水平布局 -->
+    <LinearLayout
+        android:orientation="horizontal"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginBottom="16dp">
 
-        <SurfaceView
-            android:id="@+id/surfaceView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <com.example.androidplayer_ffmprg.OsdOverlayView
-            android:id="@+id/osdOverlay"
-            android:layout_width="match_parent"
+        <!-- 第一个播放器区域 -->
+        <FrameLayout
+            android:id="@+id/surface_famelayout1"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:background="@android:color/transparent" />
-    </FrameLayout>
+            android:layout_weight="1"
+            android:layout_marginRight="8dp"> <!-- 右侧间隔 -->
 
-    <EditText
-        android:id="@+id/editUrl"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="输入直播/点播地址" />
+            <SurfaceView
+                android:id="@+id/surfaceView1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
-    <LinearLayout
-        android:orientation="horizontal"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp">
+            <com.example.androidplayer_ffmprg.OsdOverlayView
+                android:id="@+id/osdOverlay1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent" />
+        </FrameLayout>
 
-        <Button
-            android:id="@+id/btnPlayLive"
+        <!-- 第二个播放器区域 -->
+        <FrameLayout
+            android:id="@+id/surface_famelayout2"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="直播" />
-        <Button
-            android:id="@+id/btnPlayVod"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="点播" />
-        <Button
-            android:id="@+id/btnPause"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="暂停" />
-        <Button
-            android:id="@+id/btnResume"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="恢复" />
-        <Button
-            android:id="@+id/btnStop"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="停止" />
+            android:layout_marginLeft="8dp"> <!-- 左侧间隔 -->
+
+            <SurfaceView
+                android:id="@+id/surfaceView2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <com.example.androidplayer_ffmprg.OsdOverlayView
+                android:id="@+id/osdOverlay2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent" />
+        </FrameLayout>
     </LinearLayout>
-</LinearLayout> 
+
+    <!-- 输入框和控制按钮区域 -->
+    <LinearLayout
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp">
+
+        <EditText
+            android:id="@+id/editUrl1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="http://beauty-tx-flv-live.meituan.net/mtlr/11630694_b17866_05c71481c7dc476_FHD.flv" />
+
+        <EditText
+            android:id="@+id/editUrl2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="http://beauty-tx-flv-live.meituan.net/mtlr/11630694_b17866_05c71481c7dc476_FHD.flv"
+            android:layout_marginTop="8dp" />
+
+        <LinearLayout
+            android:orientation="horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp">
+
+            <Button
+                android:id="@+id/btnPlay1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="播放1" />
+
+            <Button
+                android:id="@+id/btnStop1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="停止1" />
+
+            <Button
+                android:id="@+id/btnPlay2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="播放2" />
+
+            <Button
+                android:id="@+id/btnStop2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="停止2" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
