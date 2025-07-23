@@ -12,23 +12,19 @@
         android:layout_weight="1"
         android:layout_marginBottom="16dp">
 
-        <SurfaceView
+        <com.example.androidplayer_ffmprg.VideoGLSurfaceView
             android:id="@+id/surfaceView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent" >
 
-        <com.example.androidplayer_ffmprg.OsdOverlayView
-            android:id="@+id/osdOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@android:color/transparent" />
+        </com.example.androidplayer_ffmprg.VideoGLSurfaceView>
     </FrameLayout>
 
     <EditText
         android:id="@+id/editUrl"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="输入直播/点播地址" />
+        android:text="http://beauty-ali-flv-live.meituan.net/mtlr/11472922_af101a_78041adae5e04c0.flv" />
 
     <LinearLayout
         android:orientation="horizontal"

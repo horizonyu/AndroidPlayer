@@ -16,7 +16,7 @@ public class FFmpegPlayer {
         System.loadLibrary("avfilter");
         System.loadLibrary("avdevice");
         System.loadLibrary("avcodec");
-        System.loadLibrary("ffmpegplayer");
+//        System.loadLibrary("ffmpegplayer");
     }
     private long nativeHandle = 0;
     private AudioTrack audioTrack;
@@ -93,15 +93,15 @@ public class FFmpegPlayer {
 
     // ========== JNI回调 ==========
     // 由 native 层回调，更新 OSD
-    public void updateOsd(String osdText) {
-        if (context instanceof MainActivity) {
-            ((MainActivity) context).updateOsd(osdText);
-        }
-    }
+//    public void updateOsd(String osdText) {
+//        if (context instanceof MainActivity) {
+//            ((MainActivity) context).updateOsd(osdText);
+//        }
+//    }
 
-    public void setVideoSize(int width, int height) {
-        if (context instanceof MainActivity) {
-            ((MainActivity) context).setVideoSize(width, height);
-        }
-    }
+//    public void setVideoSize(int width, int height) {
+//        if (context instanceof MainActivity) {
+//            ((MainActivity) context).setVideoSize(width, height);
+//        }
+//    }
 } 

@@ -19,7 +19,7 @@ extern "C" {
 #include "libavutil/time.h"
 }
 
-#define LOG_TAG "FFmpegPlayerJNI"
+#define LOG_TAG "FFmpegPlayerJNI-yzh"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 const int64_t AV_SYNC_THRESHOLD_US = 20000; // 20ms
@@ -83,6 +83,8 @@ static jmethodID g_initAudioTrack = nullptr;
 static jmethodID g_playPCM = nullptr;
 static jmethodID g_updateOsd = nullptr;
 static jmethodID g_setVideoSize = nullptr;
+static jmethodID g_setSpsData = nullptr;
+static jmethodID g_setPpsData = nullptr;
 
 void cacheJavaMethods(JNIEnv* env, jobject thiz) {
     jclass clazz = env->GetObjectClass(thiz);
@@ -90,6 +92,8 @@ void cacheJavaMethods(JNIEnv* env, jobject thiz) {
     g_playPCM = env->GetMethodID(clazz, "playPCM", "([BI)V");
     g_updateOsd = env->GetMethodID(clazz, "updateOsd", "(Ljava/lang/String;)V");
     g_setVideoSize = env->GetMethodID(clazz, "setVideoSize", "(II)V");
+    g_setSpsData = env->GetMethodID(clazz, "setSpsDataWithStartCode", "([B)V");
+    g_setPpsData = env->GetMethodID(clazz, "setPpsDataWithStartCode", "([B)V");
 }
 
 // demux 线程
@@ -187,6 +191,8 @@ static int frame_count = 0;
 static int64_t last_fps_time = 0;
 static float current_fps = 0.0f;
 static bool video_size_set = false;
+const char *TAG  = "yzh";
+
 void render_frame(ANativeWindow *window, AVFrame *frame, int width, int height) {
     if (!window || !frame) return;
     ANativeWindow_setBuffersGeometry(window, width, height, WINDOW_FORMAT_RGBA_8888);
@@ -389,11 +395,23 @@ Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativePlay(JNIEnv *env, jobj
 
     // 打开输入
     avformat_network_init();
-    if (avformat_open_input(&ctx->fmt_ctx, c_url, nullptr, nullptr) < 0) {
+
+    AVDictionary* opts = nullptr;
+    av_dict_set(&opts, "timeout", "5000000", 0); // 5秒超时
+    av_dict_set(&opts, "reconnect", "1", 0);
+    av_dict_set(&opts, "reconnect_streamed", "1", 0);
+    av_dict_set(&opts, "reconnect_delay_max", "2", 0);
+// HTTP-FLV 特别注意 keep-alive
+    av_dict_set(&opts, "http_persistent", "1", 0);
+    av_dict_set(&opts, "multiple_requests", "1", 0);
+
+    if (avformat_open_input(&ctx->fmt_ctx, c_url, nullptr, &opts) < 0) {
         LOGE("Failed to open input: %s", c_url);
         env->ReleaseStringUTFChars(url, c_url);
+        av_dict_free(&opts);
         return;
     }
+    av_dict_free(&opts);
     if (avformat_find_stream_info(ctx->fmt_ctx, nullptr) < 0) {
         LOGE("Failed to find stream info");
         env->ReleaseStringUTFChars(url, c_url);
@@ -475,6 +493,184 @@ Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeRelease(JNIEnv *env, j
         ctx->javaPlayerObj = nullptr;
     }
     delete ctx;
+}
+
+// 查找下一个起始码（返回相对offset，找不到返回-1）
+int find_start_code(const uint8_t* buf, int offset, int buf_size) {
+    for (int i = offset; i + 3 < buf_size; ++i) {
+        if (buf[i] == 0x00 && buf[i+1] == 0x00) {
+            if (buf[i+2] == 0x01) return i; // 3字节
+            if (i + 3 < buf_size && buf[i+2] == 0x00 && buf[i+3] == 0x01) return i; // 4字节
+        }
+    }
+    return -1;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_androidplayer_1ffmprg_ZeroCopyPlayer_nativeStartDemux(JNIEnv *env, jobject thiz, jstring url_, jobject buffer) {
+    LOGI("[HardWare] 3. StartDemux");
+    const char *url = env->GetStringUTFChars(url_, 0);
+    uint8_t *directBuffer = (uint8_t *)env->GetDirectBufferAddress(buffer);
+    jclass clazz = env->GetObjectClass(thiz);
+    jmethodID onFrameAvailableMethod = env->GetMethodID(clazz, "onFrameAvailable", "(IJ)V");
+    jmethodID onVideoInfo = env->GetMethodID(clazz, "onVideoInfo", "(Ljava/lang/String;II)V");
+    jmethodID setSpsDataMethod = env->GetMethodID(clazz, "setSpsDataWithStartCode", "([B)V");
+    jmethodID setPpsDataMethod = env->GetMethodID(clazz, "setPpsDataWithStartCode", "([B)V");
+    jmethodID onAudioInfo = env->GetMethodID(clazz, "onAudioInfo", "(Ljava/lang/String;II[B)V");
+    jmethodID onAudioFrame = env->GetMethodID(clazz, "onAudioFrame", "([BJ)V");
+    std::vector<uint8_t> sps_data, pps_data;
+    AVBSFContext* bsf_ctx = nullptr;
+
+    bool got_idr = false;
+    // ... FFmpeg解复用，找到视频流 ...
+    AVFormatContext *fmt_ctx = nullptr;
+    AVDictionary* opts = nullptr;
+//    av_dict_set(&opts, "timeout", "5000000", 0); // 5秒超时
+//    av_dict_set(&opts, "reconnect", "1", 0);
+//    av_dict_set(&opts, "reconnect_streamed", "1", 0);
+//    av_dict_set(&opts, "reconnect_delay_max", "2", 0);
+// HTTP-FLV 特别注意 keep-alive
+    av_dict_set(&opts, "http_persistent", "1", 0);
+    av_dict_set(&opts, "multiple_requests", "1", 0);
+
+    avformat_open_input(&fmt_ctx, url, nullptr, &opts);
+    av_dict_free(&opts);
+
+    avformat_find_stream_info(fmt_ctx, nullptr);
+    int video_stream_index = -1;
+    int audio_stream_index = -1;
+    for (int i = 0; i < fmt_ctx->nb_streams; i++) {
+        if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            video_stream_index = i;
+        }else if(fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO){
+            audio_stream_index = i;
+        }
+    }
+
+    if (audio_stream_index >= 0) {
+        AVCodecParameters* audioPar = fmt_ctx->streams[audio_stream_index]->codecpar;
+        const char* mime = nullptr;
+        if (audioPar->codec_id == AV_CODEC_ID_AAC) {
+            mime = "audio/mp4a-latm";
+        } else if (audioPar->codec_id == AV_CODEC_ID_MP3) {
+            mime = "audio/mpeg";
+        }
+        // csd-0
+        jbyteArray jCsd0 = nullptr;
+        if (audioPar->extradata && audioPar->extradata_size > 0) {
+            jCsd0 = env->NewByteArray(audioPar->extradata_size);
+            env->SetByteArrayRegion(jCsd0, 0, audioPar->extradata_size, (jbyte*)audioPar->extradata);
+        }
+        jstring jMime = env->NewStringUTF(mime ? mime : "");
+        env->CallVoidMethod(thiz, onAudioInfo, jMime, audioPar->sample_rate, audioPar->channels, jCsd0);
+        env->DeleteLocalRef(jMime);
+        if (jCsd0) env->DeleteLocalRef(jCsd0);
+    }
+
+    int width = fmt_ctx->streams[video_stream_index]->codecpar->width;
+    int height = fmt_ctx->streams[video_stream_index]->codecpar->height;
+    jstring jMime = env->NewStringUTF("video/avc");
+    env->CallVoidMethod(thiz, onVideoInfo, jMime, width, height);
+    env->DeleteLocalRef(jMime);
+
+    const AVBitStreamFilter* filter = av_bsf_get_by_name("h264_mp4toannexb");
+    if (!filter) {
+        LOGE("[HardWare] Cannot find h264_mp4toannexb filter!");
+        return;
+    }
+    av_bsf_alloc(filter, &bsf_ctx);
+    avcodec_parameters_copy(bsf_ctx->par_in, fmt_ctx->streams[video_stream_index]->codecpar);
+    av_bsf_init(bsf_ctx);
+
+    AVPacket pkt;
+    LOGI("[HardWare-demuxer] 3.1 start read av frame");
+    int ret=-1;
+    while (true) {
+        ret = av_read_frame(fmt_ctx, &pkt);
+        if(ret < 0) break;
+        if (pkt.stream_index == video_stream_index) {
+            LOGI("[HardWare-demuxer] 3.2 pkt.size: %d, pkt.pts: %ld, pkt.stream_index: %d", pkt.size, pkt.pts, pkt.stream_index);
+            // 送入 bitstream filter
+            if(av_bsf_send_packet(bsf_ctx, &pkt) != 0){
+                av_packet_unref(&pkt);
+                continue;
+            }
+            AVPacket filtered_pkt;
+            while (av_bsf_receive_packet(bsf_ctx, &filtered_pkt) == 0) {
+                // 遍历 filtered_pkt.data，分割所有 NALU
+                uint8_t* buf = filtered_pkt.data;
+                int buf_size = filtered_pkt.size;
+                int pos = 0;
+                while (pos < buf_size) {
+                    // 找下一个 start code
+                    int start = find_start_code(buf, pos, buf_size);
+                    if (start < 0) break;
+                    int start_code_len = (buf[start+2] == 0x01) ? 3 : 4;
+                    int nalu_start = start + start_code_len;
+                    int next = find_start_code(buf, start + start_code_len, buf_size);
+                    int nalu_size = (next >= 0 ? next : buf_size) - start;
+                    if (nalu_size <= start_code_len) {
+                        pos = (next >= 0 ? next : buf_size);
+                        continue;
+                    }
+                    if (nalu_start >= buf_size) break; // 防止越界
+                    uint8_t nalu_type = buf[nalu_start] & 0x1F;
+                    LOGI("[HardWare-demuxer] 3.3 NALU found: start_code_len=%d, nalu_type=%d, size=%d, pts=%ld", start_code_len, nalu_type, nalu_size, filtered_pkt.pts);
+
+                    // 处理 NALU
+                    if (nalu_type == 7) {
+                        LOGI("[HardWare-demuxer] 3.4 SPS found");
+                        sps_data.assign(buf + start, buf + start + nalu_size);
+                        // 调用 Java 方法设置 SPS 数据
+                        jbyteArray jSpsData = env->NewByteArray(nalu_size);
+                        env->SetByteArrayRegion(jSpsData, 0, nalu_size, (jbyte*)(buf + start));
+                        env->CallVoidMethod(thiz, setSpsDataMethod, jSpsData);
+                        env->DeleteLocalRef(jSpsData);
+                    } else if(nalu_type == 8){
+                        LOGI("[HardWare-demuxer] 3.4 PPS found");
+                        pps_data.assign(buf + start, buf + start + nalu_size);
+                        // 调用 Java 方法设置 PPS 数据
+                        jbyteArray jPpsData = env->NewByteArray(nalu_size);
+                        env->SetByteArrayRegion(jPpsData, 0, nalu_size, (jbyte*)(buf + start));
+                        env->CallVoidMethod(thiz, setPpsDataMethod, jPpsData);
+                        env->DeleteLocalRef(jPpsData);
+                    } else if (nalu_type == 5) {
+                        LOGI("[HardWare-demuxer] 3.4 I frame found");
+                        got_idr = true;
+                        std::vector<uint8_t> frame;
+                        if (!sps_data.empty()) frame.insert(frame.end(), sps_data.begin(), sps_data.end());
+                        if (!pps_data.empty()) frame.insert(frame.end(), pps_data.begin(), pps_data.end());
+                        frame.insert(frame.end(), buf + start, buf + start + nalu_size);
+                        memcpy(directBuffer, frame.data(), frame.size());
+                        env->CallVoidMethod(thiz, onFrameAvailableMethod, (jint)frame.size(), (jlong)filtered_pkt.pts);
+                    } else if (nalu_type == 1) {
+                        LOGI("[HardWare-demuxer] 3.4 非 I frame found");
+                        if (got_idr) {
+                            memcpy(directBuffer, buf + start, nalu_size);
+                            env->CallVoidMethod(thiz, onFrameAvailableMethod, (jint)nalu_size, (jlong)filtered_pkt.pts);
+                        }
+                    }
+                    pos = (next >= 0 ? next : buf_size);
+                }
+                av_packet_unref(&filtered_pkt);
+            }
+        }else if(pkt.stream_index == audio_stream_index){
+            LOGI("[HardWare-demuxer] 3.2 pkt.size: %d, pkt.pts: %ld, pkt.stream_index: %d", pkt.size, pkt.pts, pkt.stream_index);
+            // 直接将裸流送到 Java
+            jbyteArray jAudioData = env->NewByteArray(pkt.size);
+            env->SetByteArrayRegion(jAudioData, 0, pkt.size, (jbyte*)pkt.data);
+            env->CallVoidMethod(thiz, onAudioFrame, jAudioData, (jlong)pkt.pts);
+            env->DeleteLocalRef(jAudioData);
+
+        }
+        av_packet_unref(&pkt);
+    }
+    LOGI("[HardWare-demuxer] 3.5 stop read av frame,ret: %s", av_err2str(ret));
+    if (bsf_ctx) {
+        av_bsf_free(&bsf_ctx);
+    }
+    avformat_close_input(&fmt_ctx);
+    env->ReleaseStringUTFChars(url_, url);
 }
 
 } 

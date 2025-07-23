@@ -2,6 +2,7 @@ package com.example.androidplayer_ffmprg;
 
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -12,62 +13,95 @@ import android.widget.FrameLayout;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.IOException;
+
 public class MainActivity extends AppCompatActivity {
     private SurfaceView surfaceView;
-    private OsdOverlayView osdOverlay;
-    private FrameLayout surfaceFrameLayout;
+//    private OsdOverlayView osdOverlay;
+//    private FrameLayout surfaceFrameLayout;
     private Button btnPlayLive, btnPlayVod, btnPause, btnResume, btnStop;
     private EditText editUrl;
     private FFmpegPlayer player;
+
+    private NativePlayer nativePlayer;
+
+    private VideoGLSurfaceView videoGLSurfaceView;
+
+    private final Object nativePlayerLock = new Object();
+    private boolean surfaceAvailable = false;
+    private Surface currentSurface = null;
+    private final String TAG = "MainActivity-yzh";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        surfaceView = findViewById(R.id.surfaceView);
-        osdOverlay = findViewById(R.id.osdOverlay);
-        surfaceFrameLayout = findViewById(R.id.surface_famelayout);
+        videoGLSurfaceView = findViewById(R.id.surfaceView);
+        nativePlayer = new NativePlayer();
         btnPlayLive = findViewById(R.id.btnPlayLive);
         btnPlayVod = findViewById(R.id.btnPlayVod);
         btnPause = findViewById(R.id.btnPause);
         btnResume = findViewById(R.id.btnResume);
         btnStop = findViewById(R.id.btnStop);
         editUrl = findViewById(R.id.editUrl);
-        player = new FFmpegPlayer(this);
 
-        surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
+        // 3. 等待 GLSurfaceView 创建好 Surface 后再初始化播放器
+        videoGLSurfaceView.setOnSurfaceReadyListener(new VideoGLSurfaceView.OnSurfaceReadyListener() {
             @Override
-            public void surfaceCreated(SurfaceHolder holder) {
-                player.setSurface(holder.getSurface());
+            public void onSurfaceReady(Surface surface) {
+                Log.d(TAG, "[HardWare] onSurfaceReady Surface isValid: " + surface.isValid());
+                synchronized (nativePlayerLock) {
+                    surfaceAvailable = true;
+                    currentSurface = surface;
+                    String url = editUrl.getText().toString();
+                    nativePlayer.release(); // 先释放，防止重复绑定
+                    nativePlayer.init(url, surface);
+                }
             }
+
             @Override
-            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
+            public void onSurfaceDestroyed(SurfaceHolder holder) {
+                Log.d(TAG, "[HardWare] Surface destroyed, releasing native player");
+                synchronized (nativePlayerLock) {
+                    surfaceAvailable = false;
+                    currentSurface = null;
+                    nativePlayer.release();
+                }
+            }
+
             @Override
-            public void surfaceDestroyed(SurfaceHolder holder) {
-                player.setSurface(null);
+            public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                Log.d(TAG, "[HardWare] onSurfaceChanged, 初始化播放器");
+                synchronized (nativePlayerLock) {
+                    if (surfaceAvailable && currentSurface != null) {
+                        String url = editUrl.getText().toString();
+                        nativePlayer.release();
+                        nativePlayer.init(url, currentSurface);
+                    }
+                }
             }
         });
 
         btnPlayLive.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String url = editUrl.getText().toString();
-                player.play(url);
+//                String url = editUrl.getText().toString();
+//                nativePlayer.init(url, surface);
             }
         });
 
         btnPlayVod.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String url = copyRawToCache();
-                player.play(url);
+//                String url = copyRawToCache();
+//                nativePlayer.init(url, surface);
             }
         });
 
         btnPause.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                player.pause();
+                nativePlayer.release();
             }
         });
 
@@ -80,7 +114,8 @@ public class MainActivity extends AppCompatActivity {
         btnStop.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                player.stop();
+//                player.stop();
+                nativePlayer.release();
             }
         });
     }
@@ -88,7 +123,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        player.release();
+        synchronized (nativePlayerLock) {
+            nativePlayer.release();
+        }
     }
 
     private String copyRawToCache() {
@@ -101,50 +138,10 @@ public class MainActivity extends AppCompatActivity {
                 fos.write(buffer, 0, len);
             }
         } catch (Exception e) {
-            Log.d("MainPlayer", "copy mp4 file failed!");
+            Log.d(TAG, "copy mp4 file failed!");
             e.printStackTrace();
         }
         return outPath;
     }
-
-
     // 供 JNI 回调
-    public void updateOsd(final String osdText) {
-        runOnUiThread(() -> osdOverlay.setOsdText(osdText));
-    }
-
-    public void setVideoSize(final int videoWidth, final int videoHeight) {
-        runOnUiThread(() -> {
-            if (videoWidth <= 0 || videoHeight <= 0) return;
-            int parentWidth = surfaceFrameLayout.getWidth();
-            if (parentWidth == 0) {
-                // 如果还没布局完成，延迟执行
-                surfaceFrameLayout.post(() -> setVideoSize(videoWidth, videoHeight));
-                return;
-            }
-            // 计算理想高度
-            int newHeight = parentWidth * videoHeight / videoWidth;
-
-            // 限制最大高度，避免撑满全屏
-            int screenHeight = getResources().getDisplayMetrics().heightPixels;
-            // 计算下方控件的高度（如按钮区、EditText等），假设为fixedHeight
-            int reservedHeight = findViewById(R.id.editUrl).getHeight()
-                    + findViewById(R.id.btnPlayLive).getHeight(); // 你可以加上所有下方控件的高度
-            int maxHeight = screenHeight - reservedHeight - dp2px(48); // 48dp为状态栏、标题栏等预留
-
-            if (newHeight > maxHeight) {
-                newHeight = maxHeight;
-            }
-
-            ViewGroup.LayoutParams params = surfaceFrameLayout.getLayoutParams();
-            params.height = newHeight;
-            surfaceFrameLayout.setLayoutParams(params);
-        });
-    }
-
-    // 工具方法：dp转px
-    private int dp2px(int dp) {
-        float density = getResources().getDisplayMetrics().density;
-        return (int) (dp * density + 0.5f);
-    }
 } 

@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.10.2)
 
-project(ffmpegplayer)
+project(nativeplayer)
 
+set(CMAKE_BUILD_TYPE Debug)
 add_library(
-    ffmpegplayer
-    SHARED
-    ffmpeg_player_jni.cpp
+        nativeplayer
+        SHARED
+        nativeplayer.cpp
 )
 
 find_library(
@@ -17,6 +18,11 @@ find_library(
         android-lib
         android
 )
+
+find_library(mediandk-lib mediandk)
+find_library(GLESv2-lib GLESv2)
+find_library(EGL-lib EGL)
+find_library(opensles-lib OpenSLES)
 
 # 预留 ffmpeg so 路径，后续可添加
 
@@ -76,9 +82,14 @@ set_target_properties(avcodec
 
 # 指定编译目标库时，cmake要链接的库
 target_link_libraries(
-    ffmpegplayer
+#    ffmpegplayer
+    nativeplayer
     ${log-lib}
     ${android-lib}
+    ${mediandk-lib}
+    ${GLESv2-lib}
+    ${EGL-lib}
+    ${opensles-lib}
     avfilter
     avformat
     avutil
