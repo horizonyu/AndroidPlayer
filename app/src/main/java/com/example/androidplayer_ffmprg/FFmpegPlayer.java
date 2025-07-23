@@ -8,6 +8,8 @@ import android.util.Log;
 import android.view.Surface;
 
 public class FFmpegPlayer {
+    private final String TAG = "FFmpegPlayer-yzh";
+
     static {
         System.loadLibrary("avutil");
         System.loadLibrary("swresample");
@@ -22,6 +24,7 @@ public class FFmpegPlayer {
     private AudioTrack audioTrack;
     private Context context;
     public FFmpegPlayer(Context context) {
+        Log.d(TAG, "FFmpegPlayer: 创建 ffmegplayer");
         this.context = context;
         nativeHandle = nativeInit();
     }
@@ -76,7 +79,7 @@ public class FFmpegPlayer {
                 audioTrack.stop();
                 audioTrack.release();
             } catch (Exception e) {
-                Log.e("FFmpegPlayer", "releaseAudioTrack error", e);
+                Log.e(TAG, "releaseAudioTrack error", e);
             }
             audioTrack = null;
         }
@@ -95,13 +98,13 @@ public class FFmpegPlayer {
     // 由 native 层回调，更新 OSD
     public void updateOsd(String osdText) {
         if (context instanceof MainActivity) {
-            ((MainActivity) context).updateOsd(osdText);
+//            ((MainActivity) context).updateOsd(osdText);
         }
     }
 
     public void setVideoSize(int width, int height) {
         if (context instanceof MainActivity) {
-            ((MainActivity) context).setVideoSize(width, height);
+//            ((MainActivity) context).setVideoSize(width, height);
         }
     }
 } 
