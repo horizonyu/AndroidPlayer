@@ -21,6 +21,7 @@ public class FFmpegPlayer {
     private long nativeHandle = 0;
     private AudioTrack audioTrack;
     private Context context;
+    private float currentSpeed = 1.0f;
     public FFmpegPlayer(Context context) {
         this.context = context;
         nativeHandle = nativeInit();
@@ -39,6 +40,11 @@ public class FFmpegPlayer {
     }
     public void stop() {
         nativeStop(nativeHandle);
+    }
+    public void setSpeed(float speed) {
+        if (speed <= 0) speed = 1.0f;
+        currentSpeed = speed;
+        nativeSetSpeed(nativeHandle, speed);
     }
     public void release() {
         nativeRelease(nativeHandle);
@@ -82,6 +88,8 @@ public class FFmpegPlayer {
         }
     }
 
+    // 不使用设备级变速，统一用 atempo 变速并由 audio_clock_us 驱动视频同步
+
     // ========== JNI native方法 ==========
     private native long nativeInit();
     private native void nativeSetSurface(long handle, Surface surface);
@@ -90,6 +98,7 @@ public class FFmpegPlayer {
     private native void nativeResume(long handle);
     private native void nativeStop(long handle);
     private native void nativeRelease(long handle);
+    private native void nativeSetSpeed(long handle, float speed);
 
     // ========== JNI回调 ==========
     // 由 native 层回调，更新 OSD
@@ -103,5 +112,10 @@ public class FFmpegPlayer {
         if (context instanceof MainActivity) {
             ((MainActivity) context).setVideoSize(width, height);
         }
+    }
+
+    // 供 native 可选调用：返回设备端已播放到的音频时间（微秒）。当前实现不依赖此方法，返回 0 即可。
+    public long getAudioPlayedUs() {
+        return 0L;
     }
 } 

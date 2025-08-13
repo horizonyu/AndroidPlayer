@@ -28,7 +28,7 @@
         android:id="@+id/editUrl"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="输入直播/点播地址" />
+        android:text="http://beauty-tx-flv-live.meituan.net/mtlr/11630694_b17866_05c71481c7dc476.flv" />
 
     <LinearLayout
         android:orientation="horizontal"
@@ -66,5 +66,40 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="停止" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp">
+
+        <Button
+            android:id="@+id/btnSpeed05"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="0.5x" />
+
+        <Button
+            android:id="@+id/btnSpeed10"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="1.0x" />
+
+        <Button
+            android:id="@+id/btnSpeed15"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="1.5x" />
+
+        <Button
+            android:id="@+id/btnSpeed20"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="2.0x" />
     </LinearLayout>
 </LinearLayout> 

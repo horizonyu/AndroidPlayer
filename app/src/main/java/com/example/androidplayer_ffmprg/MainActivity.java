@@ -17,6 +17,7 @@ public class MainActivity extends AppCompatActivity {
     private OsdOverlayView osdOverlay;
     private FrameLayout surfaceFrameLayout;
     private Button btnPlayLive, btnPlayVod, btnPause, btnResume, btnStop;
+    private Button btnSpeed05, btnSpeed10, btnSpeed15, btnSpeed20;
     private EditText editUrl;
     private FFmpegPlayer player;
 
@@ -32,6 +33,10 @@ public class MainActivity extends AppCompatActivity {
         btnPause = findViewById(R.id.btnPause);
         btnResume = findViewById(R.id.btnResume);
         btnStop = findViewById(R.id.btnStop);
+        btnSpeed05 = findViewById(R.id.btnSpeed05);
+        btnSpeed10 = findViewById(R.id.btnSpeed10);
+        btnSpeed15 = findViewById(R.id.btnSpeed15);
+        btnSpeed20 = findViewById(R.id.btnSpeed20);
         editUrl = findViewById(R.id.editUrl);
         player = new FFmpegPlayer(this);
 
@@ -83,6 +88,31 @@ public class MainActivity extends AppCompatActivity {
                 player.stop();
             }
         });
+
+        btnSpeed05.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                player.setSpeed(0.5f);
+            }
+        });
+        btnSpeed10.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                player.setSpeed(1.0f);
+            }
+        });
+        btnSpeed15.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                player.setSpeed(1.5f);
+            }
+        });
+        btnSpeed20.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                player.setSpeed(2.0f);
+            }
+        });
     }
 
     @Override
@@ -92,8 +122,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String copyRawToCache() {
-        String outPath = getCacheDir() + "/live_test.mp4";
-        try (java.io.InputStream is = getResources().openRawResource(R.raw.live_test);
+        String outPath = getCacheDir() + "/live_test_1_mins.mp4";
+        try (java.io.InputStream is = getResources().openRawResource(R.raw.live_test_1_mins);
              java.io.FileOutputStream fos = new java.io.FileOutputStream(outPath)) {
             byte[] buffer = new byte[4096];
             int len;
