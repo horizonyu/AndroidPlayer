@@ -20,13 +20,44 @@ public class FFmpegPlayer {
     }
     private long nativeHandle = 0;
     private AudioTrack audioTrack;
-    private Context context;
+    protected Context context;
+    private Surface currentSurface = null;
     public FFmpegPlayer(Context context) {
         this.context = context;
         nativeHandle = nativeInit();
     }
     public void setSurface(Surface surface) {
+        Log.d("FFmpegPlayer", "设置Surface: " + (surface != null ? "有效" : "null"));
+        this.currentSurface = surface;
         nativeSetSurface(nativeHandle, surface);
+    }
+    
+    /**
+     * 无缝切换Surface，不中断播放
+     */
+    public void switchSurfaceSeamlessly(Surface newSurface) {
+        Log.d("FFmpegPlayer", "无缝切换Surface: " + 
+               (currentSurface != null ? "当前有效" : "当前null") + " -> " + 
+               (newSurface != null ? "新有效" : "新null"));
+        
+        // 避免重复设置相同的Surface
+        if (currentSurface == newSurface) {
+            Log.d("FFmpegPlayer", "Surface相同，跳过切换");
+            return;
+        }
+        
+        this.currentSurface = newSurface;
+        // 直接切换Surface，不暂停播放
+        nativeSetSurface(nativeHandle, newSurface);
+        
+        Log.d("FFmpegPlayer", "无缝Surface切换完成");
+    }
+    
+    /**
+     * 获取当前Surface
+     */
+    public Surface getCurrentSurface() {
+        return currentSurface;
     }
     public void play(String url) {
         nativePlay(nativeHandle, url);

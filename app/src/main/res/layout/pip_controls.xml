@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:gravity="center"
+    android:background="@android:color/transparent">
+    
+    <!-- PiP模式下的简单控制按钮 -->
+    <ImageButton
+        android:id="@+id/pip_btn_play_pause"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_margin="8dp"
+        android:background="@android:color/transparent"
+        android:src="@android:drawable/ic_media_pause"
+        android:contentDescription="播放/暂停"
+        android:scaleType="fitCenter" />
+        
+    <ImageButton
+        android:id="@+id/pip_btn_fullscreen"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_margin="8dp"
+        android:background="@android:color/transparent"
+        android:src="@drawable/ic_pip_fullscreen"
+        android:contentDescription="全屏"
+        android:scaleType="fitCenter" />
+        
+    <ImageButton
+        android:id="@+id/pip_btn_close"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_margin="8dp"
+        android:background="@android:color/transparent"
+        android:src="@drawable/ic_pip_close"
+        android:contentDescription="关闭"
+        android:scaleType="fitCenter" />
+
+</LinearLayout>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+    
+    <!-- 视频显示区域 -->
+    <SurfaceView
+        android:id="@+id/floating_surface_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+    
+    <!-- 控制按钮区域 -->
+    <LinearLayout
+        android:id="@+id/controls_layout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:background="#80000000"
+        android:padding="8dp"
+        android:gravity="center"
+        android:visibility="gone">
+        
+        <ImageButton
+            android:id="@+id/btn_play_pause"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_margin="4dp"
+            android:background="@android:color/transparent"
+            android:src="@android:drawable/ic_media_pause"
+            android:scaleType="fitCenter"
+            android:contentDescription="播放/暂停" />
+            
+        <ImageButton
+            android:id="@+id/btn_fullscreen"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_margin="4dp"
+            android:background="@android:color/transparent"
+            android:src="@drawable/ic_pip_fullscreen"
+            android:scaleType="fitCenter"
+            android:contentDescription="全屏" />
+            
+        <ImageButton
+            android:id="@+id/btn_close"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_margin="4dp"
+            android:background="@android:color/transparent"
+            android:src="@drawable/ic_pip_close"
+            android:scaleType="fitCenter"
+            android:contentDescription="关闭" />
+    </LinearLayout>
+    
+    <!-- 拖拽提示 -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="4dp"
+        android:text="⋮⋮"
+        android:textColor="@android:color/white"
+        android:textSize="12sp"
+        android:alpha="0.6" />
+
+</FrameLayout>

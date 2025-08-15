@@ -19,9 +19,10 @@ extern "C" {
 #include "libavutil/time.h"
 }
 
-#define LOG_TAG "FFmpegPlayerJNI"
+#define LOG_TAG "FFmpegPlayerJNI-yzh"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 const int64_t AV_SYNC_THRESHOLD_US = 20000; // 20ms
 
 struct PacketQueue {
@@ -77,6 +78,11 @@ struct PlayerContext {
     // JNI
     JavaVM *javaVM = nullptr;
     jobject javaPlayerObj = nullptr; // 全局引用
+    
+    // Surface 切换支持
+    std::mutex surface_mutex;
+    std::atomic<bool> surface_changed{false};
+    ANativeWindow *pending_window = nullptr;
 };
 
 static jmethodID g_initAudioTrack = nullptr;
@@ -187,17 +193,37 @@ static int frame_count = 0;
 static int64_t last_fps_time = 0;
 static float current_fps = 0.0f;
 static bool video_size_set = false;
+bool isWindowValid(ANativeWindow *window) {
+    // 简单但有效的检查：如果指针非空，我们就认为它是有效的
+    // 实际的有效性检查将在render_frame中的具体操作中进行
+    return window != nullptr;
+}
+
 void render_frame(ANativeWindow *window, AVFrame *frame, int width, int height) {
-    if (!window || !frame) return;
-    ANativeWindow_setBuffersGeometry(window, width, height, WINDOW_FORMAT_RGBA_8888);
+    if (!window || !frame) {
+        LOGE("render_frame: invalid parameters window=%p frame=%p", window, frame);
+        return;
+    }
+    
+    int setResult = ANativeWindow_setBuffersGeometry(window, width, height, WINDOW_FORMAT_RGBA_8888);
+    if (setResult != 0) {
+        LOGE("ANativeWindow_setBuffersGeometry failed: %d for window %p", setResult, window);
+        return;
+    }
+    
     ANativeWindow_Buffer buffer;
-    if (ANativeWindow_lock(window, &buffer, nullptr) == 0) {
+    int lockResult = ANativeWindow_lock(window, &buffer, nullptr);
+    if (lockResult == 0) {
         uint8_t *dst = (uint8_t *)buffer.bits;
         int dstStride = buffer.stride * 4;
-        for (int h = 0; h < height; h++) {
-            memcpy(dst + h * dstStride, frame->data[0] + h * frame->linesize[0], dstStride);
+        int copyWidth = std::min(width * 4, dstStride);
+        
+        for (int h = 0; h < height && h < buffer.height; h++) {
+            memcpy(dst + h * dstStride, frame->data[0] + h * frame->linesize[0], copyWidth);
         }
         ANativeWindow_unlockAndPost(window);
+    } else {
+        LOGE("ANativeWindow_lock failed: %d for window %p", lockResult, window);
     }
 }
 
@@ -215,7 +241,37 @@ void video_thread(PlayerContext* ctx) {
     buffer = (uint8_t *)av_malloc(numBytes * sizeof(uint8_t));
     av_image_fill_arrays(rgba_frame->data, rgba_frame->linesize, buffer, AV_PIX_FMT_RGBA, width, height, 1);
 
+    // 当前使用的 window，支持运行时切换
+    ANativeWindow *current_window = ctx->native_window;
+    
+    LOGI("Video thread started with window: %p", current_window);
+
     while (!ctx->stop) {
+        // 🔧 关键修复：每帧都检查并同步current_window
+        {
+            std::lock_guard<std::mutex> surface_lock(ctx->surface_mutex);
+            if (ctx->native_window != current_window) {
+                LOGI("Video thread: Syncing current_window from %p to %p", current_window, ctx->native_window);
+                current_window = ctx->native_window;
+            }
+        }
+        
+        // 检查是否需要切换 Surface
+        if (ctx->surface_changed.load()) {
+            std::lock_guard<std::mutex> surface_lock(ctx->surface_mutex);
+            if (ctx->pending_window != current_window) {
+                LOGI("Video thread: Switching Surface from %p to %p", current_window, ctx->pending_window);
+                current_window = ctx->pending_window;
+                
+                if (current_window != nullptr) {
+                    LOGI("Video thread: Surface switched to window %p", current_window);
+                } else {
+                    LOGI("Video thread: Surface switched to null (stop rendering)");
+                }
+            }
+            ctx->surface_changed.store(false);
+        }
+
         AVPacket* pkt = ctx->videoQueue.pop();
         if (!pkt) break;
         {
@@ -271,18 +327,25 @@ void video_thread(PlayerContext* ctx) {
                     env->DeleteLocalRef(jOsd);
 
                     if (diff_us > AV_SYNC_THRESHOLD_US) { // 视频比音频快20ms以上
-                        LOGI("A/V pts diff large 20ms, wait~");
+//                        LOGI("A/V pts diff large 20ms, wait~");
                         std::this_thread::sleep_for(std::chrono::microseconds(diff_us));
                     } else if (diff_us < -AV_SYNC_THRESHOLD_US) {
                         // 视频比音频慢，丢弃当前帧
-                        LOGI("A/V pts diff less -20ms，Drop video frame");
+//                        LOGI("A/V pts diff less -20ms，Drop video frame");
                         continue; // 跳过渲染本帧
                     }
                 }
 
                 sws_scale(sws_ctx, frame->data, frame->linesize, 0, height,
                           rgba_frame->data, rgba_frame->linesize);
-                render_frame(ctx->native_window, rgba_frame, width, height);
+                
+                // 使用当前的 window 进行渲染
+                if (current_window) {
+                    render_frame(current_window, rgba_frame, width, height);
+                } else {
+                    // 没有有效的渲染窗口，跳过这一帧
+                    LOGW("No valid window for rendering, skipping frame. current_window = %p", current_window);
+                }
             }
         }
         av_packet_free(&pkt);
@@ -296,14 +359,14 @@ void video_thread(PlayerContext* ctx) {
 void print_protocols() {
     void *opaque = nullptr;
     const char *name = nullptr;
-    LOGI("Supported input protocols:\n");
+//    LOGI("Supported input protocols:\n");
     while ((name = avio_enum_protocols(&opaque, 0))) {
-        LOGI("  %s\n", name);
+//        LOGI("  %s\n", name);
     }
     opaque = nullptr;
-    LOGI("Supported output protocols:\n");
+//    LOGI("Supported output protocols:\n");
     while ((name = avio_enum_protocols(&opaque, 1))) {
-        LOGI("  %s\n", name);
+//        LOGI("  %s\n", name);
     }
 }
 
@@ -311,7 +374,7 @@ void print_input_formats() {
     void *opaque = nullptr;
     const AVInputFormat *fmt = nullptr;
     while ((fmt = av_demuxer_iterate(&opaque))) {
-        LOGI("input format: %s", fmt->name);
+//        LOGI("input format: %s", fmt->name);
     }
 }
 
@@ -362,15 +425,82 @@ Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeInit(JNIEnv *env, jobj
 
 JNIEXPORT void JNICALL
 Java_com_example_androidplayer_1ffmprg_FFmpegPlayer_nativeSetSurface(JNIEnv *env, jobject thiz, jlong handle, jobject surface) {
-    // 预留: 设置 Surface
-    LOGI("nativeSetSurface");
+    LOGI("nativeSetSurface: surface = %p", surface);
     PlayerContext *ctx = reinterpret_cast<PlayerContext*>(handle);
-    if(ctx->native_window){
-        ANativeWindow_release(ctx->native_window);
-        ctx->native_window = nullptr;
+    if (!ctx) {
+        LOGE("Invalid PlayerContext");
+        return;
     }
-    if(surface){
-        ctx->native_window = ANativeWindow_fromSurface(env,surface);
+    
+    // 线程安全的 Surface 切换
+    std::lock_guard<std::mutex> lock(ctx->surface_mutex);
+    
+    // 准备新的 window
+    ANativeWindow *new_window = nullptr;
+    if (surface) {
+        new_window = ANativeWindow_fromSurface(env, surface);
+        if (!new_window) {
+            LOGE("Failed to create ANativeWindow from surface");
+            return;
+        }
+        
+        // 验证新窗口的有效性
+        if (!isWindowValid(new_window)) {
+            LOGE("Created ANativeWindow is invalid");
+            ANativeWindow_release(new_window);
+            return;
+        }
+        
+        LOGI("Created valid ANativeWindow: %p", new_window);
+    } else {
+        LOGI("Setting surface to null (stop rendering)");
+    }
+    
+    // 如果视频线程正在运行，使用异步切换
+    if (ctx->videoThread.joinable()) {
+        LOGI("Video thread is running, performing async surface switch");
+        
+        // 清理旧的待切换窗口
+        if (ctx->pending_window && ctx->pending_window != ctx->native_window) {
+            LOGI("Releasing old pending window: %p", ctx->pending_window);
+            ANativeWindow_release(ctx->pending_window);
+        }
+        
+        // 🔧 关键修复：确保视频线程停止使用旧窗口后再释放
+        ANativeWindow *old_window = ctx->native_window;
+        
+        // 先更新native_window
+        ctx->native_window = new_window;
+        ctx->pending_window = new_window;
+        
+        // 通知视频线程进行切换
+        ctx->surface_changed.store(true);
+        
+        LOGI("Surface switch initiated, new_window = %p", ctx->native_window);
+        
+        // 延迟释放旧窗口，确保视频线程有时间切换
+        if (old_window && old_window != new_window) {
+            // 给视频线程一些时间来同步新的窗口
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            LOGI("Releasing old native window: %p", old_window);
+            ANativeWindow_release(old_window);
+        }
+        
+    } else {
+        // 视频线程未运行，直接切换
+        LOGI("Video thread not running, performing direct surface switch");
+        
+        // 释放旧窗口
+        if (ctx->native_window) {
+            LOGI("Releasing old native window: %p", ctx->native_window);
+            ANativeWindow_release(ctx->native_window);
+        }
+        
+        // 设置新窗口
+        ctx->native_window = new_window;
+        ctx->pending_window = new_window;
+        
+        LOGI("Direct surface switch completed, native_window = %p", new_window);
     }
 }
 
